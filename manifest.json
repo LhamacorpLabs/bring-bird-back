@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "bring bird back",
-  "version": "1.2",
+  "version": "1.2.1",
   "description": "Brings the best bird back",
   "icons": {
     "38": "icons/bird.png",

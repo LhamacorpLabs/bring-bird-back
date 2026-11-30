@@ -30,10 +30,10 @@ function isMainLogo(svg) {
 }
 
 function getIconSize(svg, dimension) {
-    const fromAttr = parseFloat(svg.getAttribute(dimension));
-    if (fromAttr > 0) return fromAttr;
-    const fromLayout = svg.getBoundingClientRect()[dimension];
-    return fromLayout > 0 ? fromLayout : DEFAULT_SIZE;
+    // Use only the svg's attribute, not its rendered size: X's logo svg has no
+    // width/height attributes and sits in a larger box, which made the bird huge.
+    const fromAttr = parseInt(svg.getAttribute(dimension), 10);
+    return fromAttr > 0 ? fromAttr : DEFAULT_SIZE;
 }
 
 function createBirdIcon(svg) {
