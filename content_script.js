@@ -2,60 +2,75 @@
 const runtime = (typeof browser !== 'undefined') ? browser : chrome;
 const customIconURL = runtime.runtime.getURL("icons/bird.png");
 
+const BIRD_IMG_ATTR = 'data-bird-replaced';
+const HIDDEN_SVG_ATTR = 'data-bird-hidden';
+const SCALE_FACTOR = 1.3; // 30% bigger than the original logo
+const DEFAULT_SIZE = 24;
+
+const MAIN_LOGO_SELECTORS = [
+    'header h1 a svg',
+    'header a[aria-label="X"] svg',
+    'header [role="banner"] a svg',
+    'h1[role="heading"] a svg',
+    'header a[href="/"] svg',
+    '[data-testid="SideNav_AccountSwitcher_Button"] ~ * h1 a svg'
+];
+
+function isMainLogo(svg) {
+    const parentLink = svg.closest('a');
+    if (!parentLink) return false;
+
+    // Skip the "Home" tab and anything else in the navigation sidebar.
+    if (parentLink.getAttribute('data-testid') === 'AppTabBar_Home_Link') return false;
+    if (svg.closest('[data-testid*="SideNav"]') || svg.closest('nav[role="navigation"]')) return false;
+
+    return parentLink.getAttribute('href') === '/' ||
+        parentLink.getAttribute('aria-label') === 'X' ||
+        parentLink.closest('h1') !== null;
+}
+
+function getIconSize(svg, dimension) {
+    const fromAttr = parseFloat(svg.getAttribute(dimension));
+    if (fromAttr > 0) return fromAttr;
+    const fromLayout = svg.getBoundingClientRect()[dimension];
+    return fromLayout > 0 ? fromLayout : DEFAULT_SIZE;
+}
+
+function createBirdIcon(svg) {
+    const img = document.createElement('img');
+    img.src = customIconURL;
+    img.alt = '';
+    img.setAttribute(BIRD_IMG_ATTR, 'true');
+    img.style.width = Math.round(getIconSize(svg, 'width') * SCALE_FACTOR) + 'px';
+    img.style.height = Math.round(getIconSize(svg, 'height') * SCALE_FACTOR) + 'px';
+    img.style.verticalAlign = 'middle';
+    return img;
+}
+
 function replaceMainLogo() {
-    const mainLogoSelectors = [
-        'header h1 a svg',
-        'header a[aria-label="X"] svg',
-        'header [role="banner"] a svg',
-        'h1[role="heading"] a svg',
-        'header a[href="/"] svg',
-        '[data-testid="SideNav_AccountSwitcher_Button"] ~ * h1 a svg'
-    ];
+    for (const selector of MAIN_LOGO_SELECTORS) {
+        for (const svg of document.querySelectorAll(selector)) {
+            if (svg.hasAttribute(HIDDEN_SVG_ATTR) || !isMainLogo(svg)) continue;
 
-    for (const selector of mainLogoSelectors) {
-        const targetIcon = document.querySelector(selector);
-        if (targetIcon && !targetIcon.hasAttribute('data-bird-replaced')) {
-            const parentLink = targetIcon.closest('a');
-            const isInSidebar = targetIcon.closest('[data-testid*="SideNav"]') ||
-                               targetIcon.closest('nav[role="navigation"]');
-            const hasHomeIcon = targetIcon.querySelector('path[d*="22.46 12"]');
-
-            if (parentLink && !isInSidebar && !hasHomeIcon &&
-                (parentLink.getAttribute('href') === '/' ||
-                 parentLink.getAttribute('aria-label') === 'X' ||
-                 parentLink.closest('h1'))) {
-
-                let newIcon = document.createElement("img");
-                newIcon.src = customIconURL;
-                const originalWidth = targetIcon.getAttribute('width') || "24";
-                const originalHeight = targetIcon.getAttribute('height') || "24";
-                const scaleFactor = 1.3; // 30% bigger
-                newIcon.style.width = Math.round(parseInt(originalWidth) * scaleFactor) + "px";
-                newIcon.style.height = Math.round(parseInt(originalHeight) * scaleFactor) + "px";
-                newIcon.setAttribute('data-bird-replaced', 'true');
-                newIcon.style.verticalAlign = "middle";
-
-                targetIcon.replaceWith(newIcon);
-                return;
+            // Hide the original instead of removing it: the svg is owned by React,
+            // and removing it can break React's reconciliation on re-render.
+            const next = svg.nextElementSibling;
+            if (!next || !next.hasAttribute(BIRD_IMG_ATTR)) {
+                svg.after(createBirdIcon(svg));
             }
+            svg.style.display = 'none';
+            svg.setAttribute(HIDDEN_SVG_ATTR, 'true');
+            return;
         }
     }
 }
 
 function replaceFavicon() {
-    // Find and replace the favicon in the document head
-    const faviconSelectors = [
-        'link[rel="icon"]',
-        'link[rel="shortcut icon"]',
-        'link[rel*="icon"]'
-    ];
-
-    for (const selector of faviconSelectors) {
-        const faviconLink = document.querySelector(selector);
-        if (faviconLink && !faviconLink.hasAttribute('data-bird-favicon-replaced')) {
-            faviconLink.href = customIconURL;
-            faviconLink.setAttribute('data-bird-favicon-replaced', 'true');
-            break; // Only replace the first favicon found
+    // X swaps the favicon href (e.g. for the notification badge), so compare the
+    // href each time instead of marking the link as done.
+    for (const link of document.querySelectorAll('link[rel*="icon"]')) {
+        if (link.href !== customIconURL) {
+            link.href = customIconURL;
         }
     }
 }
@@ -65,37 +80,24 @@ function replaceBirdElements() {
     replaceFavicon();
 }
 
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', replaceBirdElements);
-} else {
-    replaceBirdElements();
+// X mutates the DOM constantly; batch work to at most once per frame.
+let scheduled = false;
+function scheduleReplace() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+        scheduled = false;
+        replaceBirdElements();
+    });
 }
 
-const observer = new MutationObserver(() => {
-    replaceBirdElements();
-});
+replaceBirdElements();
 
-observer.observe(document.body, {
+// Also catches in-app (SPA) navigation, since it re-renders the page, and
+// favicon href changes.
+new MutationObserver(scheduleReplace).observe(document.documentElement, {
     childList: true,
     subtree: true,
-    attributes: false
+    attributes: true,
+    attributeFilter: ['href']
 });
-
-window.addEventListener('popstate', () => {
-    setTimeout(replaceBirdElements, 100);
-});
-
-(function() {
-    const originalPushState = history.pushState;
-    const originalReplaceState = history.replaceState;
-
-    history.pushState = function() {
-        originalPushState.apply(history, arguments);
-        setTimeout(replaceBirdElements, 100);
-    };
-
-    history.replaceState = function() {
-        originalReplaceState.apply(history, arguments);
-        setTimeout(replaceBirdElements, 100);
-    };
-})();
