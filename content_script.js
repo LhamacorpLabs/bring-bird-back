@@ -65,6 +65,33 @@ function replaceMainLogo() {
     }
 }
 
+// Catches X logos outside the header (loading splash, logged-out pages, etc.)
+// by recognizing the logo's svg path instead of its position in the page.
+const X_LOGO_PATH_PREFIX = 'M18.244 2.25h3.308l-7.227 8.26';
+
+function replaceOtherLogos() {
+    for (const path of document.querySelectorAll('svg path')) {
+        const d = path.getAttribute('d');
+        if (!d || !d.startsWith(X_LOGO_PATH_PREFIX)) continue;
+        const svg = path.closest('svg');
+        if (!svg || svg.hasAttribute(HIDDEN_SVG_ATTR)) continue;
+
+        const rect = svg.getBoundingClientRect();
+        const next = svg.nextElementSibling;
+        if (!next || !next.hasAttribute(BIRD_IMG_ATTR)) {
+            const img = createBirdIcon(svg);
+            // These logos are sized by CSS, so use the rendered size when known.
+            if (!svg.getAttribute('width') && rect.width > 0 && rect.height > 0) {
+                img.style.width = Math.round(rect.width) + 'px';
+                img.style.height = Math.round(rect.height) + 'px';
+            }
+            svg.after(img);
+        }
+        svg.style.display = 'none';
+        svg.setAttribute(HIDDEN_SVG_ATTR, 'true');
+    }
+}
+
 function replaceFavicon() {
     // X swaps the favicon href (e.g. for the notification badge), so compare the
     // href each time instead of marking the link as done.
@@ -77,6 +104,7 @@ function replaceFavicon() {
 
 function replaceBirdElements() {
     replaceMainLogo();
+    replaceOtherLogos();
     replaceFavicon();
 }
 
