@@ -1,6 +1,6 @@
 // Cross-browser compatibility for Chrome and Firefox
 const runtime = (typeof browser !== 'undefined') ? browser : chrome;
-const customIconURL = runtime.runtime.getURL("icons/bird.png");
+const customIconURL = runtime.runtime.getURL("icons/bird-96.png");
 
 const BIRD_IMG_ATTR = 'data-bird-replaced';
 const HIDDEN_SVG_ATTR = 'data-bird-hidden';
