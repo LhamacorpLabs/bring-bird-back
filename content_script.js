@@ -33,18 +33,25 @@ function createBirdIcon(svg) {
 }
 
 function replaceLogo(svg) {
-    if (svg.hasAttribute(HIDDEN_SVG_ATTR)) return;
+    const hasBird = svg.nextElementSibling?.hasAttribute(BIRD_IMG_ATTR);
+    // Done already, unless React re-rendered and reset the svg's style.
+    if (hasBird && svg.style.display === 'none') return;
 
     // Hide the original instead of removing it: the svg is owned by React,
     // and removing it can break React's reconciliation on re-render.
-    if (!svg.nextElementSibling?.hasAttribute(BIRD_IMG_ATTR)) {
+    if (!hasBird) {
         svg.after(createBirdIcon(svg));
     }
-    svg.style.display = 'none';
+    svg.style.setProperty('display', 'none', 'important');
     svg.setAttribute(HIDDEN_SVG_ATTR, 'true');
 }
 
 function replaceLogos() {
+    // Drop birds whose svg React removed or replaced, so no stray duplicates remain.
+    for (const img of document.querySelectorAll(`img[${BIRD_IMG_ATTR}]`)) {
+        if (!img.previousElementSibling?.hasAttribute(HIDDEN_SVG_ATTR)) img.remove();
+    }
+
     document.querySelectorAll(LOGO_SELECTOR).forEach(replaceLogo);
 
     for (const path of document.querySelectorAll('svg path')) {
@@ -59,34 +66,62 @@ function replaceFavicon() {
     // Point every icon link at the bird. rel*= (not ~=) on purpose: it also matches
     // apple-touch-icon, which some browsers use for the tab/sidebar icon. X re-sets
     // the href (e.g. notification badge), so compare each time.
-    for (const link of document.querySelectorAll('link[rel*="icon"]')) {
+    const links = document.querySelectorAll('link[rel*="icon"]');
+    for (const link of links) {
         if (link.href !== customIconURL) link.href = customIconURL;
+    }
+    // No icon link at all (e.g. X removed it): the browser would fall back to
+    // /favicon.ico, the X logo. Add our own.
+    if (links.length === 0 && document.head) {
+        const link = document.createElement('link');
+        link.rel = 'icon';
+        link.href = customIconURL;
+        document.head.appendChild(link);
     }
 }
 
-function replaceBirdElements() {
-    replaceLogos();
-    replaceFavicon();
+function isFaviconMutation(m) {
+    if (m.type === 'attributes') return m.target.nodeName === 'LINK';
+    for (const nodes of [m.addedNodes, m.removedNodes]) {
+        for (const n of nodes) {
+            if (n.nodeName === 'LINK' || n.nodeName === 'HEAD') return true;
+        }
+    }
+    return false;
 }
 
-// X mutates the DOM constantly; batch work to at most once per frame.
+// X mutates the DOM constantly; batch logo work to at most once per frame.
+// (rAF is paused in background tabs, which is fine for logos: nobody sees them.)
 let scheduled = false;
-function scheduleReplace() {
+function scheduleLogos() {
     if (scheduled) return;
     scheduled = true;
     requestAnimationFrame(() => {
         scheduled = false;
-        replaceBirdElements();
+        replaceLogos();
     });
 }
 
-replaceBirdElements();
+replaceLogos();
+replaceFavicon();
 
-// Also catches in-app (SPA) navigation, since it re-renders the page, and
-// favicon href changes.
-new MutationObserver(scheduleReplace).observe(document.documentElement, {
+// The favicon, however, is visible while the tab is in the background, which is
+// exactly when X swaps it (notification badge). So fix it synchronously in the
+// observer callback rather than waiting for a frame that won't come until the
+// tab is focused again. Also catches in-app (SPA) navigation.
+new MutationObserver(mutations => {
+    if (mutations.some(isFaviconMutation)) replaceFavicon();
+    scheduleLogos();
+}).observe(document.documentElement, {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['href']
+    attributeFilter: ['href', 'rel']
 });
+
+// Safety nets: re-check when the tab is shown again or restored from the
+// back/forward cache, and periodically (timers still run in background tabs,
+// throttled to about once a second, so this costs nothing).
+document.addEventListener('visibilitychange', replaceFavicon);
+window.addEventListener('pageshow', replaceFavicon);
+setInterval(replaceFavicon, 5000);
